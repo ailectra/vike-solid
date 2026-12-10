@@ -95,7 +95,6 @@ function readServerBuild() {
     .join("\n");
 }
 
-// The deprecated clientOnly() helper
 function testClientOnlyHelper() {
   const url = "/";
   const textLoading = "Waiting for client-side only component to load";
@@ -138,7 +137,6 @@ function testNestedLayoutNavigation() {
   });
 }
 
-// useData() updates upon client-side navigation between two URLs of the same page.
 // https://github.com/vikejs/vike-solid/issues/114
 function testUseDataNavigation() {
   test("useData() upon client-side navigation within the same page", async () => {
