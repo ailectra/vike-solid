@@ -72,7 +72,6 @@ function getDocument(pageContext: PageContextServer & PageContextInternal) {
         </head>
         <body {...bodyAttributes}>
           <div {...rootAttributes}>{pageContext.Page && <Hydration>{getPageElement(pageContext)}</Hydration>}</div>
-          __VIKE_ASSETS_END__
         </body>
       </html>
     </NoHydration>

@@ -78,6 +78,8 @@ function testUseHead() {
       expect(head).toMatch(/<head[^>]*>\s*<meta charset="UTF-8"/);
       expect(head).toContain('<meta name="use-head" content="shell"');
       expect(html.split('name="use-head"').length).toBe(2);
+      // Vike's own markers, replaced only in the HTML before the stream
+      expect(html).not.toContain("__VIKE_ASSETS");
       // Overrides +title, as useConfig() inside UI components does
       const titles = [...head.matchAll(/<title[^>]*>(.*?)<\/title>/g)].map((match) => match[1]);
       expect(titles.join(" | ")).toBe("Title from useHead()");
