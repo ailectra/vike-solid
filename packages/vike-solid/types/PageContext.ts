@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import type { ConfigFromHookResolved, Stream } from "./Config";
+import type { ConfigFromHookResolved } from "./Config";
 
 // https://vike.dev/pageContext#typescript
 declare global {
@@ -19,5 +19,4 @@ export const global = null;
 export type PageContextInternal = {
   _configFromHook?: ConfigFromHookResolved;
   _headAlreadySet?: boolean;
-  _stream?: Stream;
 };

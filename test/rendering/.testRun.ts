@@ -12,6 +12,8 @@ function testRun(cmd: `pnpm run ${"dev" | "preview"}`) {
 
   testRenderCases();
 
+  testUseHead();
+
   testOnAfterRenderClient();
 
   testNoStaleKeys();
@@ -61,6 +63,51 @@ const userAgentBot = "curl/8.5.0";
 async function fetchPage(pathname: string, userAgent: string) {
   const response = await fetch(getServerUrl() + pathname, { headers: { ["User-Agent"]: userAgent } });
   return { status: response.status, html: await response.text() };
+}
+
+// Solid's useHead(), see /components/UseHead.tsx
+function testUseHead() {
+  test("useHead(): tags in the server-rendered <head>", async () => {
+    for (const { pathname, userAgent } of [
+      { pathname: "/use-head", userAgent: userAgentUser },
+      { pathname: "/use-head", userAgent: userAgentBot },
+      { pathname: "/use-head/streamed", userAgent: userAgentUser },
+    ]) {
+      const { html } = await fetchPage(pathname, userAgent);
+      const head = html.slice(0, html.indexOf("</head>"));
+      expect(head).toMatch(/<head[^>]*>\s*<meta charset="UTF-8"/);
+      expect(head).toContain('<meta name="use-head" content="shell"');
+      expect(html.split('name="use-head"').length).toBe(2);
+      // Overrides +title, as useConfig() inside UI components does
+      const titles = [...head.matchAll(/<title[^>]*>(.*?)<\/title>/g)].map((match) => match[1]);
+      expect(titles.join(" | ")).toBe("Title from useHead()");
+    }
+  });
+
+  test("useHead(): in the browser, and upon client-side navigation", async () => {
+    for (const pathname of ["/use-head", "/use-head/streamed"]) {
+      await page.goto(getServerUrl() + pathname);
+      await page.click("button");
+      await autoRetry(async () => {
+        expect(await page.textContent("button")).toBe("Counter 1");
+      });
+      expect(await page.title()).toBe("Title from useHead()");
+      expect(await countMetaTags("use-head")).toBe(1);
+    }
+    // Set inside <Loading> on the streamed page, after the shell
+    await autoRetry(async () => {
+      expect(await countMetaTags("use-head-late")).toBe(1);
+    });
+    await page.click('a:has-text("No data")');
+    await autoRetry(async () => {
+      expect(await page.textContent("h1")).toBe("Data: none");
+    });
+    expect(await countMetaTags("use-head")).toBe(0);
+    expect(await countMetaTags("use-head-late")).toBe(0);
+  });
+}
+async function countMetaTags(name: string) {
+  return await page.evaluate((name) => document.querySelectorAll(`meta[name="${name}"]`).length, name);
 }
 
 // +onAfterRenderClient runs once the new page is rendered, see /pages/navigation/@id/+onAfterRenderClient.ts

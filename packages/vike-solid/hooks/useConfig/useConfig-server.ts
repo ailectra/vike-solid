@@ -1,14 +1,15 @@
 export { useConfig };
 import type { PageContext } from "vike/types";
 import type { PageContextInternal } from "../../types/PageContext.js";
-import type { ConfigFromHook, Stream } from "../../types/Config.js";
+import type { ConfigFromHook } from "../../types/Config.js";
 import { usePageContext } from "../usePageContext.js";
 import { getPageContext } from "vike/getPageContext";
 import { objectKeys } from "../../utils/objectKeys.js";
 import { includes } from "../../utils/includes.js";
-import { escapeJavaScriptExpression } from "../../utils/escapeJavaScriptExpression.js";
 import { configsCumulative } from "./configsCumulative.js";
 import { configsClientSide } from "./configsClientSide.js";
+import { getHeadTags } from "../../integration/getHeadTags.js";
+import { useHead } from "@solidjs/web";
 
 /**
  * Set configurations inside components and Vike hooks.
@@ -26,8 +27,8 @@ function useConfig(): (config: ConfigFromHook) => void {
     if (!pageContext._headAlreadySet) {
       setPageContextConfigFromHook(config, pageContext);
     } else {
-      // <head> already sent to the browser => send DOM-manipulating scripts during HTML streaming
-      apply(config, pageContext._stream!, pageContext.cspNonce ?? undefined);
+      // <head> already sent to the browser: Solid streams the change
+      useHead(getHeadTags(config));
     }
   };
 }
@@ -51,13 +52,4 @@ function setPageContextConfigFromHook(config: ConfigFromHook, pageContext: PageC
       pageContext._configFromHook![configName].push(configValue as any);
     }
   });
-}
-
-function apply(config: ConfigFromHook, stream: Stream, nonce: string | undefined) {
-  const { title } = config;
-  if (title) {
-    const titleJs = escapeJavaScriptExpression(JSON.stringify(title));
-    const htmlSnippet = `<script${nonce ? ` nonce="${nonce}"` : ""}>document.title = ${titleJs}</script>`;
-    stream.write(htmlSnippet);
-  }
 }
