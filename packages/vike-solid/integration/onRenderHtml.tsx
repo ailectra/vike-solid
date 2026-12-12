@@ -29,6 +29,8 @@ const onRenderHtml: OnRenderHtmlAsync = async (
 ): ReturnType<OnRenderHtmlAsync> => {
   const document = () => getDocument(pageContext);
   const nonce = pageContext.cspNonce ?? undefined;
+  // Stops the render when the client leaves: Solid can't tell through the stream Vike hands it
+  const signal = pageContext.abortSignal;
   const streamSetting = resolveStreamSetting(pageContext);
   const userAgent: string | undefined =
     pageContext.headers?.["user-agent"] ||
@@ -37,7 +39,11 @@ const onRenderHtml: OnRenderHtmlAsync = async (
     pageContext.userAgent;
 
   if (pageContext.Page && streamSetting.enable && !(userAgent && isBot(userAgent))) {
-    const { headHtml, pipe } = await renderToHeadAndBodyStream(document, nonce, streamSetting.type ?? "node");
+    const { headHtml, pipe } = await renderToHeadAndBodyStream(
+      document,
+      { nonce, signal },
+      streamSetting.type ?? "node",
+    );
     const head = insertHeadElements(headHtml, pageContext);
     removeServerOnlyConfigFromHook(pageContext);
     return escapeInject`<!DOCTYPE html>${dangerouslySkipEscape(head)}${pipe}</body></html>`;
@@ -45,7 +51,7 @@ const onRenderHtml: OnRenderHtmlAsync = async (
 
   const html =
     pageContext.Page && userAgent && isBot(userAgent)
-      ? await renderToStream(document, { nonce })
+      ? await renderToStream(document, { nonce, signal })
       : renderToString(document, { nonce });
   const htmlWithHead = insertHeadElements(html, pageContext);
   removeServerOnlyConfigFromHook(pageContext);
@@ -82,7 +88,7 @@ function getDocument(pageContext: PageContextServer & PageContextInternal) {
 // Solid appends what it streams later to the shell.
 function renderToHeadAndBodyStream(
   document: () => JSX.Element,
-  nonce: string | undefined,
+  options: { nonce: string | undefined; signal: AbortSignal },
   type: "node" | "web",
 ): Promise<{ headHtml: string; pipe: TPipe }> {
   return new Promise((resolve, reject) => {
@@ -112,7 +118,7 @@ function renderToHeadAndBodyStream(
         : (writable: { write: (chunk: string) => void; end: () => void }) => pipeTo(writable);
     stampPipe(pipe, type === "web" ? "web-stream" : "node-stream");
 
-    renderToStream(document, { nonce }).pipe({
+    renderToStream(document, options).pipe({
       write(chunk) {
         if (shellSent) {
           if (target) target.write(chunk);

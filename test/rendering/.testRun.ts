@@ -1,7 +1,7 @@
 export { testRun };
 
 import { readdirSync, readFileSync } from "node:fs";
-import { autoRetry, expect, fetchHtml, getServerUrl, page, run, test } from "@brillout/test-e2e";
+import { autoRetry, expect, expectLog, fetchHtml, getServerUrl, page, run, test } from "@brillout/test-e2e";
 
 function testRun(cmd: `pnpm run ${"dev" | "preview"}`) {
   run(cmd, {
@@ -10,7 +10,7 @@ function testRun(cmd: `pnpm run ${"dev" | "preview"}`) {
     tolerateError: ({ logText }) => logText.includes("render-cases"),
   });
 
-  testRenderCases();
+  testRenderCases(cmd === "pnpm run preview");
 
   testUseHead();
 
@@ -22,7 +22,7 @@ function testRun(cmd: `pnpm run ${"dev" | "preview"}`) {
 }
 
 // Server rendering errors and pending async data, see /components/RenderCases.tsx
-function testRenderCases() {
+function testRenderCases(isProd: boolean) {
   const errorPage = "Error page";
   const loading = "Loading data...";
   const loaded = "Data loaded";
@@ -58,6 +58,26 @@ function testRenderCases() {
     expect(html).toContain(loaded);
     expect(html.trimEnd().slice(-"</body></html>".length)).toBe("</body></html>");
     expect(html.split("</html>").length).toBe(2);
+  });
+
+  // See /components/Abandoned.tsx
+  test("Client leaving a streamed page: the server render is torn down", async () => {
+    for (const pathname of ["/abandoned", "/abandoned/web"]) {
+      const controller = new AbortController();
+      const response = await fetch(getServerUrl() + pathname, {
+        headers: { ["User-Agent"]: userAgentUser },
+        signal: controller.signal,
+      });
+      await response.body!.getReader().read();
+      controller.abort();
+    }
+    await autoRetry(async () => {
+      const { html } = await fetchPage("/abandoned/status", userAgentUser);
+      expect(html).toContain("node: disposed before its data");
+      expect(html).toContain("web: disposed before its data");
+    });
+    // Solid's dev build reports the teardown
+    if (!isProd) expectLog("[SSR_STREAM_ABANDONED] The response stream was abandoned mid-render (signal)");
   });
 
   test("Pending async data without streaming: fallback", async () => {
