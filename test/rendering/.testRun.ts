@@ -51,6 +51,15 @@ function testRenderCases() {
     }
   });
 
+  // Content after </html> is a parse error that browsers repair
+  test("Pending async data with streaming: streamed inside <body>", async () => {
+    const { status, html } = await fetchPage("/render-cases-streamed/slow", userAgentUser);
+    expect(status).toBe(200);
+    expect(html).toContain(loaded);
+    expect(html.trimEnd().slice(-"</body></html>".length)).toBe("</body></html>");
+    expect(html.split("</html>").length).toBe(2);
+  });
+
   test("Pending async data without streaming: fallback", async () => {
     const { status, html } = await fetchPage("/render-cases/slow", userAgentUser);
     expect(status).toBe(200);

@@ -37,10 +37,10 @@ const onRenderHtml: OnRenderHtmlAsync = async (
     pageContext.userAgent;
 
   if (pageContext.Page && streamSetting.enable && !(userAgent && isBot(userAgent))) {
-    const { headHtml, pipe } = await renderToStreamWithHead(document, nonce, streamSetting.type ?? "node");
+    const { headHtml, pipe } = await renderToHeadAndBodyStream(document, nonce, streamSetting.type ?? "node");
     const head = insertHeadElements(headHtml, pageContext);
     removeServerOnlyConfigFromHook(pageContext);
-    return escapeInject`<!DOCTYPE html>${dangerouslySkipEscape(head)}${pipe}`;
+    return escapeInject`<!DOCTYPE html>${dangerouslySkipEscape(head)}${pipe}</body></html>`;
   }
 
   const html =
@@ -78,21 +78,23 @@ function getDocument(pageContext: PageContextServer & PageContextInternal) {
   );
 }
 
-// Vike injects its tags only into the HTML before the stream, so the stream is held until Solid's shell has sent `</head>`
-function renderToStreamWithHead(
+// Vike injects its tags only into the HTML around the stream. The shell's `</body></html>` is moved there too, because
+// Solid appends what it streams later to the shell.
+function renderToHeadAndBodyStream(
   document: () => JSX.Element,
   nonce: string | undefined,
   type: "node" | "web",
 ): Promise<{ headHtml: string; pipe: TPipe }> {
   return new Promise((resolve, reject) => {
     let html = "";
+    let chunks: string[] = [];
     let target: { write: (chunk: string) => void; end: () => void } | undefined;
-    let headSent = false;
+    let shellSent = false;
     let ended = false;
 
     const pipeTo = (writable: NonNullable<typeof target>) => {
-      writable.write(html);
-      html = "";
+      chunks.forEach((chunk) => writable.write(chunk));
+      chunks = [];
       if (ended) writable.end();
       else target = writable;
     };
@@ -112,20 +114,23 @@ function renderToStreamWithHead(
 
     renderToStream(document, { nonce }).pipe({
       write(chunk) {
-        if (target) return target.write(chunk);
+        if (shellSent) {
+          if (target) target.write(chunk);
+          else chunks.push(chunk);
+          return;
+        }
         html += chunk;
-        if (headSent) return;
-        const headEnd = html.indexOf("</head>");
-        if (headEnd === -1) return;
-        headSent = true;
-        const headHtml = html.slice(0, headEnd + "</head>".length);
-        html = html.slice(headHtml.length);
-        resolve({ headHtml, pipe });
+        const shell = /^(?<head>[\s\S]*?<\/head>)(?<body>[\s\S]*?)<\/body>\s*<\/html>/.exec(html);
+        if (!shell?.groups) return;
+        shellSent = true;
+        chunks.push(shell.groups.body + html.slice(shell[0].length));
+        html = "";
+        resolve({ headHtml: shell.groups.head, pipe });
       },
       end() {
         ended = true;
         target?.end();
-        if (!headSent) reject(new Error("[vike-solid] The HTML stream ended before sending </head>"));
+        if (!shellSent) reject(new Error("[vike-solid] The HTML stream ended before sending the document's shell"));
       },
     });
   });
